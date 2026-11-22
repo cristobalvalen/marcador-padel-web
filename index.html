@@ -20,6 +20,8 @@
   #mode { font-weight: 600; color: var(--text); }
   #history { white-space: nowrap; }
   #status { flex: 1; text-align: center; color: var(--gold); font-weight: 600; }
+  #wake { font-size: 3vmin; color: #c9a227; }
+  #wake.on { color: #43a047; }
   #conn { display: flex; align-items: center; gap: 1vmin; font-size: 3vmin; }
   #conn i { width: 2.2vmin; height: 2.2vmin; border-radius: 50%; background: #c62828; display: inline-block; }
   #conn.ok i { background: #43a047; }
@@ -76,6 +78,7 @@
   <span id="mode">Marcador Pádel</span>
   <span id="history"></span>
   <span id="status"></span>
+  <span id="wake" class="off"></span>
   <span id="conn" class="wait"><i></i><span id="connText">Conectando…</span></span>
   <button id="fs" type="button" title="Pantalla completa">⛶</button>
 </header>
@@ -202,6 +205,8 @@ const render = (view) => {
   showOverlay(view.live || m.winner !== null ? '' : 'Partido en pausa<small>El reloj está en el menú</small>')
 }
 
+var wakeReady = false // var: accept() puede ejecutarse (demo) antes de definir keepAwake
+
 // Solo se pinta si es mas nuevo que lo que hay (los mensajes pueden llegar
 // repetidos o desordenados al reconectar).
 const accept = (view) => {
@@ -209,6 +214,7 @@ const accept = (view) => {
   if (current && view.at <= current.at) return
   current = view
   render(view)
+  if (wakeReady) keepAwake()
 }
 
 const setConn = (state, text) => {
@@ -286,16 +292,43 @@ else {
 }
 
 // ------------------------------------------- pantalla siempre encendida
+// El sistema puede soltar el bloqueo sin avisar (ahorro de bateria, bateria baja,
+// otra app delante). Se vuelve a pedir en cuanto se suelta, cada 15 s, al volver
+// a la pagina y con cada mensaje del reloj. El rotulo de la cabecera dice si
+// el bloqueo esta puesto: "Pantalla fija" (puesto) o "Pantalla libre" (el
+// movil puede apagarla).
 let lock = null
-const keepAwake = async () => {
-  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || lock) return
-  try {
-    lock = await navigator.wakeLock.request('screen')
-    lock.addEventListener('release', () => { lock = null })
-  } catch (e) { console.warn('wake lock', e) }
+let requesting = false
+const paintWake = (state) => {
+  $('wake').textContent = state === 'on' ? 'Pantalla fija' : state === 'off' ? 'Pantalla libre' : 'Sin bloqueo'
+  $('wake').className = state
 }
+const keepAwake = async () => {
+  if (!('wakeLock' in navigator)) { paintWake('na'); return }
+  if (document.visibilityState !== 'visible' || lock || requesting) return
+  requesting = true
+  try {
+    const l = await navigator.wakeLock.request('screen')
+    lock = l
+    l.addEventListener('release', () => {
+      lock = null
+      paintWake('off')
+      setTimeout(keepAwake, 500)
+    })
+    paintWake('on')
+  } catch (e) {
+    console.warn('wake lock', e)
+    paintWake('off')
+  }
+  requesting = false
+}
+paintWake('off')
 document.addEventListener('visibilitychange', keepAwake)
 document.addEventListener('click', keepAwake)
+document.addEventListener('fullscreenchange', keepAwake)
+window.addEventListener('pageshow', keepAwake)
+setInterval(keepAwake, 15000)
+wakeReady = true
 keepAwake()
 
 // Pantalla completa; en Android ademas se fija en horizontal
