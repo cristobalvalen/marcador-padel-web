@@ -25,6 +25,15 @@
   #conn i { width: 2.2vmin; height: 2.2vmin; border-radius: 50%; background: #c62828; display: inline-block; }
   #conn.ok i { background: #43a047; }
   #conn.wait i { background: #f9a825; }
+  #logview { position: fixed; inset: 0; display: none; flex-direction: column; background: rgba(0,0,0,.94); z-index: 5; }
+  #logview.show { display: flex; }
+  #logbar { display: flex; gap: 2vmin; align-items: center; padding: 1.4vmin 3vmin; font-size: 3.4vmin; color: var(--dim); }
+  #logbar b { flex: 1; color: var(--text); }
+  #logbar button { background: none; border: 1px solid #555; color: var(--text); border-radius: 1vmin; font-size: 3vmin; padding: .6vmin 1.8vmin; }
+  #loglist { flex: 1; overflow: auto; padding: 0 3vmin 3vmin; font: 3.2vmin/1.45 ui-monospace, Menlo, Consolas, monospace; color: #ddd; }
+  #loglist div { border-bottom: 1px solid #222; padding: .5vmin 0; }
+  #loglist .t { color: var(--gold); margin-right: 1.5vmin; }
+  #loglist .bad { color: #ff8a80; }
   header button { background: none; border: 1px solid #444; color: var(--dim); border-radius: 1vmin; font-size: 3vmin; padding: .6vmin 1.6vmin; }
 
   /* Izquierda: el equipo que saca. Derecha: el que resta. */
@@ -70,7 +79,8 @@
   main.stack .top { display: none; }
   main.stack .points, main.stack .points.wide, main.stack .points.long { font-size: min(36vh, 34vw); }
 
-  #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+  /* pointer-events: los botones de la cabecera se pueden pulsar aunque haya aviso */
+  #overlay { pointer-events: none; position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(0,0,0,.72); font-size: 7vmin; font-weight: 700; text-align: center; padding: 5vmin; }
   #overlay.show { display: flex; }
   #overlay small { display: block; font-size: 3.6vmin; font-weight: 400; color: var(--dim); margin-top: 2vmin; }
@@ -89,6 +99,7 @@
   <span id="status"></span>
   <span id="wake" class="off"></span>
   <span id="conn" class="wait"><i></i><span id="connText">Conectando…</span></span>
+  <button id="logbtn" type="button" title="Registro de diagnóstico">Registro</button>
   <button id="fs" type="button" title="Pantalla completa">⛶</button>
 </header>
 <main id="main">
@@ -110,6 +121,13 @@
   </section>
 </main>
 <div id="overlay"></div>
+<div id="logview">
+  <div id="logbar"><b>Registro</b>
+    <button id="logcopy" type="button">Copiar</button>
+    <button id="logclear" type="button">Borrar</button>
+    <button id="logclose" type="button">Cerrar</button></div>
+  <div id="loglist"></div>
+</div>
 <div id="turn">Pon el móvil en horizontal</div>
 
 <script>
@@ -125,6 +143,79 @@
 const params = new URLSearchParams(location.search)
 
 const $ = (id) => document.getElementById(id)
+
+// ------------------------------------------------ registro de diagnostico
+// Para saber que apaga la pagina o el movil. Se guarda en localStorage, asi que
+// sobrevive aunque Chrome cierre la pagina, y se lee con el boton "Registro".
+// Lo importante: "OCULTA" (otra app o pantalla apagada), "CONGELA" y "descartada"
+// (Chrome la cerro en segundo plano), saltos de tiempo y el bloqueo de pantalla.
+const LOG_KEY = 'padel_log'
+const ALIVE_KEY = 'padel_alive'
+const LOG_MAX = 200
+let logLines = []
+try { logLines = JSON.parse(localStorage.getItem(LOG_KEY)) || [] } catch (e) { logLines = [] }
+const clock = (t) => new Date(t).toLocaleTimeString('es-ES')
+const age = (ms) => (ms < 90000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min')
+let battery = null
+const batt = () => (battery ? ' [batería ' + Math.round(battery.level * 100) + '%' + (battery.charging ? ', cargando' : '') + ']' : '')
+const writeLog = (text) => {
+  logLines.push([Date.now(), text])
+  if (logLines.length > LOG_MAX) logLines.splice(0, logLines.length - LOG_MAX)
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(logLines)) } catch (e) { /* sin almacenamiento */ }
+}
+{
+  const nav = (performance.getEntriesByType('navigation')[0] || {}).type || '?'
+  let last = 0
+  try { last = Number(localStorage.getItem(ALIVE_KEY)) || 0 } catch (e) { last = 0 }
+  writeLog('Página abierta (' + nav + (document.wasDiscarded ? ', Chrome la había DESCARTADO' : '') + ')' +
+    (last ? '; última señal anterior a las ' + clock(last) + ' (hace ' + age(Date.now() - last) + ')' : '; primera vez'))
+}
+let lastBeat = Date.now()
+setInterval(() => {
+  const now = Date.now()
+  if (now - lastBeat > 30000) writeLog('SALTO de ' + age(now - lastBeat) + ' sin ejecutarse la página (pantalla apagada o página congelada)' + batt())
+  lastBeat = now
+  try { localStorage.setItem(ALIVE_KEY, String(now)) } catch (e) { /* sin almacenamiento */ }
+}, 10000)
+document.addEventListener('visibilitychange', () =>
+  writeLog(document.visibilityState === 'hidden' ? 'Página OCULTA (otra app, pantalla de inicio o pantalla apagada)' + batt() : 'Página visible' + batt()))
+window.addEventListener('pagehide', (e) => writeLog('pagehide' + (e.persisted ? ' (guardada en caché)' : '')))
+window.addEventListener('pageshow', (e) => { if (e.persisted) writeLog('pageshow (restaurada de la caché)') })
+document.addEventListener('freeze', () => writeLog('Chrome CONGELA la página'))
+document.addEventListener('resume', () => writeLog('Chrome reanuda la página'))
+window.addEventListener('online', () => writeLog('Red: conectada'))
+window.addEventListener('offline', () => writeLog('Red: SIN conexión'))
+document.addEventListener('fullscreenchange', () => writeLog('Pantalla completa: ' + (document.fullscreenElement ? 'sí' : 'no')))
+if (navigator.getBattery) navigator.getBattery().then((b) => {
+  battery = b
+  writeLog('Batería' + batt())
+}).catch(() => {})
+
+const showLog = () => {
+  const list = $('loglist')
+  list.innerHTML = ''
+  if (!logLines.length) list.textContent = 'Sin entradas.'
+  logLines.forEach(([t, text]) => {
+    const row = document.createElement('div')
+    const time = document.createElement('span')
+    time.className = 't'
+    time.textContent = clock(t)
+    row.appendChild(time)
+    row.appendChild(document.createTextNode(text))
+    if (/OCULTA|CONGELA|DESCARTADO|SALTO|SIN conexión|SOLTADO|rechazado/.test(text)) row.className = 'bad'
+    list.appendChild(row)
+  })
+  $('logview').classList.add('show')
+  list.scrollTop = list.scrollHeight
+}
+$('logbtn').addEventListener('click', showLog)
+$('logclose').addEventListener('click', () => $('logview').classList.remove('show'))
+$('logclear').addEventListener('click', () => { logLines = []; writeLog('Registro borrado'); showLog() })
+$('logcopy').addEventListener('click', () => {
+  const text = logLines.map(([t, x]) => clock(t) + ' ' + x).join('\n')
+  const done = () => { $('logcopy').textContent = 'Copiado'; setTimeout(() => { $('logcopy').textContent = 'Copiar' }, 1500) }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => {})
+})
 const halves = [$('hl'), $('hr')] // izquierda (saca) y derecha (resta)
 
 let current = null // ultima vista pintada
@@ -251,16 +342,20 @@ const accept = (view) => {
   if (wakeReady) keepAwake()
 }
 
+let lastConn = ''
 const setConn = (state, text) => {
+  if (text !== lastConn) { lastConn = text; writeLog('Canal: ' + text) }
   $('conn').className = state
   $('connText').textContent = text
 }
 
 // ---------------------------------------------------------------- canales
 const listenNtfy = (topic) => {
-  // since=12h: al conectar (y al reconectar) llegan los mensajes recientes,
-  // y accept() se queda con el mas nuevo, asi que no hace falta pedirlo aparte.
-  const es = new EventSource('https://ntfy.sh/' + encodeURIComponent(topic) + '/sse?since=12h')
+  // since=latest: al conectar (y en cada reconexion) llega solo el ultimo mensaje.
+  // Cada mensaje lleva el marcador completo, asi que basta con el ultimo; con
+  // since=12h cada conexion bajaba todos los mensajes de 12 horas (136 = 57 KB
+  // en pruebas, contra 431 bytes) y el movil se pasaba el partido descargandolos.
+  const es = new EventSource('https://ntfy.sh/' + encodeURIComponent(topic) + '/sse?since=latest')
   es.onopen = () => setConn('ok', 'En directo')
   es.onerror = () => setConn('wait', 'Reconectando…')
   es.onmessage = (e) => {
@@ -332,6 +427,7 @@ else {
 // el bloqueo esta puesto: "Pantalla fija" (puesto) o "Pantalla libre" (el
 // movil puede apagarla).
 let lock = null
+let lastWakeErr = ''
 let requesting = false
 const paintWake = (state) => {
   $('wake').textContent = state === 'on' ? 'Pantalla fija' : state === 'off' ? 'Pantalla libre' : 'Sin bloqueo'
@@ -344,14 +440,18 @@ const keepAwake = async () => {
   try {
     const l = await navigator.wakeLock.request('screen')
     lock = l
+    lastWakeErr = ''
+    writeLog('Bloqueo de pantalla: puesto')
     l.addEventListener('release', () => {
       lock = null
+      writeLog('Bloqueo de pantalla: SOLTADO por el sistema' + batt())
       paintWake('off')
       setTimeout(keepAwake, 500)
     })
     paintWake('on')
   } catch (e) {
     console.warn('wake lock', e)
+    if (e.name !== lastWakeErr) { lastWakeErr = e.name; writeLog('Bloqueo de pantalla: rechazado (' + e.name + ')' + batt()) }
     paintWake('off')
   }
   requesting = false
