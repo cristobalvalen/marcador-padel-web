@@ -18,7 +18,6 @@
 
   header { display: flex; align-items: center; gap: 2.4vmin; padding: 1.2vmin 3vmin; font-size: 3.6vmin; color: var(--dim); }
   #mode { font-weight: 600; color: var(--text); }
-  #history { white-space: nowrap; }
   #status { flex: 1; text-align: center; color: var(--gold); font-weight: 600; }
   #wake { font-size: 3vmin; color: #c9a227; }
   #wake.on { color: #43a047; }
@@ -50,15 +49,26 @@
     color: #fff; }
   .points.wide { font-size: min(70vh, 26vw); } /* AD (ventaja) */
   .points.long { font-size: min(60vh, 23vw); } /* 3 cifras (modo Puntos) */
-  .points.word { font-size: min(14vh, 9vw); text-align: center; }
+  /* Resultado final: los juegos de ese equipo en cada set ("6   3   6") */
+  .points.final { font-size: min(38vh, 15vw); white-space: pre; }
+  .points.final.small { font-size: min(30vh, 11vw); }
+  .half.won .role { color: #fff; font-weight: 700; }
 
-  .bottom { display: flex; align-items: center; justify-content: space-between; gap: 2vmin;
-    border-top: .3vmin solid var(--line); padding-top: 1.2vmin; font-size: 3.4vmin; }
+  /* Abajo de cada mitad: juegos del set en curso y, al lado, los sets ya jugados */
+  .bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 3vmin;
+    border-top: .3vmin solid var(--line); padding-top: 1.2vmin; }
   .bottom.off { display: none; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: .6vmin; }
+  .cell small { font-size: 2.8vmin; color: var(--dim); line-height: 1; }
   .games { font-size: 10vmin; line-height: 1; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
-  .pips { display: flex; gap: 1vmin; align-items: center; }
-  .pip { width: 3.4vmin; height: 3.4vmin; border-radius: 50%; border: .5vmin solid var(--c); }
-  .pip.on { background: var(--c); }
+  .prev { display: flex; gap: 3vmin; font-size: 9vmin; line-height: 1; font-weight: 700;
+    font-variant-numeric: tabular-nums; color: var(--dim); }
+  .prev .win { color: #fff; }
+
+  /* Modo Puntos (sin saque): arriba el rival y abajo nosotros */
+  main.stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  main.stack .top { display: none; }
+  main.stack .points, main.stack .points.wide, main.stack .points.long { font-size: min(36vh, 34vw); }
 
   #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(0,0,0,.72); font-size: 7vmin; font-weight: 700; text-align: center; padding: 5vmin; }
@@ -76,22 +86,27 @@
 <body>
 <header>
   <span id="mode">Marcador Pádel</span>
-  <span id="history"></span>
   <span id="status"></span>
   <span id="wake" class="off"></span>
   <span id="conn" class="wait"><i></i><span id="connText">Conectando…</span></span>
   <button id="fs" type="button" title="Pantalla completa">⛶</button>
 </header>
-<main>
+<main id="main">
   <section class="half us" id="hl">
     <div class="top"><span class="ball"></span><span class="role"></span></div>
     <div class="points">0</div>
-    <div class="bottom"><span class="games"></span><span class="pips"></span></div>
+    <div class="bottom">
+      <div class="cell g"><span class="games"></span><small>juegos</small></div>
+      <div class="cell s"><span class="prev"></span><small>sets</small></div>
+    </div>
   </section>
   <section class="half them" id="hr">
     <div class="top"><span class="ball"></span><span class="role"></span></div>
     <div class="points">0</div>
-    <div class="bottom"><span class="games"></span><span class="pips"></span></div>
+    <div class="bottom">
+      <div class="cell g"><span class="games"></span><small>juegos</small></div>
+      <div class="cell s"><span class="prev"></span><small>sets</small></div>
+    </div>
   </section>
 </main>
 <div id="overlay"></div>
@@ -117,7 +132,6 @@ let leftTeam = 0 // equipo que ocupa la mitad izquierda (0 = nosotros, 1 = ellos
 
 // --------------------------------------------------------------- pintar
 const MODE_NAMES = { normal: 'Partido', americana: 'Americana', tiebreak: 'Tie-break', puntos: 'Puntos' }
-const SETS_TO_WIN = 2
 
 const showOverlay = (html) => {
   const o = $('overlay')
@@ -127,43 +141,57 @@ const showOverlay = (html) => {
 
 // Que equipo va a la izquierda. Con el saque cambiando por juegos, el que saca
 // va a la izquierda y las mitades se intercambian cuando cambia. En el tie-break
-// y en el modo Puntos el saque cambia cada 2 puntos: ahi las mitades se quedan
+// (modo Tie-break) el saque cambia cada 2 puntos: ahi las mitades se quedan
 // como estaban al empezar (0-0) para que no salten.
 const placeTeams = (m) => {
   if (m.serverTeam === null) return
-  const frozen = m.tiebreak || m.mode === 'puntos' || m.mode === 'tiebreak'
+  const frozen = m.tiebreak || m.mode === 'tiebreak'
   if (!frozen) leftTeam = m.serverTeam
   else if (m.points[0] === '0' && m.points[1] === '0') leftTeam = m.serverTeam
 }
 
 const paintHalf = (el, team, m) => {
-  const serving = m.winner === null && m.serverTeam === team
+  const other = 1 - team
+  const ended = m.winner !== null
+  const serving = !ended && m.serverTeam === team
   const won = m.winner === team
   el.className = 'half ' + (team === 0 ? 'us' : 'them') + (serving ? ' serving' : '') + (won ? ' won' : '')
-  el.querySelector('.role').textContent = m.winner !== null || m.serverTeam === null ? '' : serving ? 'saca' : 'resta'
+  // Lo ven los dos equipos: nada de "ganamos", solo quien gano, por color
+  el.querySelector('.role').textContent = ended ? (won ? 'Ganador' : '') : m.serverTeam === null ? '' : serving ? 'saca' : 'resta'
 
+  // Zona grande. Partido terminado: el resultado final (los juegos de este equipo
+  // en cada set; en el tie-break suelto, sus puntos). Si no, los puntos del juego.
   const points = el.querySelector('.points')
-  if (m.winner !== null) {
-    points.className = 'points word'
-    // Lo ven los dos equipos: nada de "ganamos", solo quien gano, por color
-    points.textContent = won ? 'Ganador' : ''
+  if (ended && m.mode === 'normal') {
+    points.textContent = m.sets.map((s) => s[team]).join('   ')
+    points.className = 'points final' + (m.sets.length >= 3 ? ' small' : '')
   } else {
     points.textContent = m.points[team]
     const text = points.textContent
     points.className = 'points' + (text.length >= 3 ? ' long' : /\D/.test(text) ? ' wide' : '')
   }
 
-  const bottom = el.querySelector('.bottom')
-  const showSets = m.mode === 'normal'
+  // Abajo: juegos del set en curso y los sets ya jugados. Al terminar, los sets ganados.
   const showGames = m.mode === 'normal' || m.mode === 'americana'
-  bottom.classList.toggle('off', !showGames)
-  el.querySelector('.games').textContent = showGames ? m.games[team] : ''
-  const pips = el.querySelector('.pips')
-  pips.innerHTML = ''
-  if (showSets) for (let i = 0; i < SETS_TO_WIN; i++) {
-    const pip = document.createElement('span')
-    pip.className = 'pip' + (i < m.setsWon[team] ? ' on' : '')
-    pips.appendChild(pip)
+  el.querySelector('.bottom').classList.toggle('off', !showGames)
+  const gamesCell = el.querySelector('.cell.g')
+  const setsCell = el.querySelector('.cell.s')
+  if (ended && m.mode === 'normal') {
+    gamesCell.querySelector('.games').textContent = m.setsWon[team]
+    gamesCell.querySelector('small').textContent = 'sets'
+    setsCell.style.visibility = 'hidden'
+  } else {
+    gamesCell.querySelector('.games').textContent = showGames ? m.games[team] : ''
+    gamesCell.querySelector('small').textContent = 'juegos'
+    const prev = setsCell.querySelector('.prev')
+    prev.innerHTML = ''
+    if (m.mode === 'normal') m.sets.forEach((s) => {
+      const span = document.createElement('span')
+      span.textContent = s[team]
+      if (s[team] > s[other]) span.className = 'win'
+      prev.appendChild(span)
+    })
+    setsCell.style.visibility = prev.children.length ? 'visible' : 'hidden'
   }
 }
 
@@ -171,8 +199,8 @@ const render = (view) => {
   const m = view && view.match
   if (!m) {
     $('mode').textContent = 'Marcador Pádel'
-    $('history').textContent = ''
     $('status').textContent = ''
+    $('main').classList.remove('stack')
     halves.forEach((el, i) => {
       el.className = 'half ' + (i === 0 ? 'us' : 'them')
       el.querySelector('.role').textContent = ''
@@ -184,14 +212,20 @@ const render = (view) => {
     return
   }
 
-  placeTeams(m)
-  paintHalf(halves[0], leftTeam, m)
-  paintHalf(halves[1], 1 - leftTeam, m)
+  // Puntos no lleva saque: arriba el rival y abajo nosotros, sin intercambios.
+  // En el resto, a la izquierda el que saca (ver placeTeams).
+  const stack = m.mode === 'puntos'
+  $('main').classList.toggle('stack', stack)
+  if (stack) {
+    paintHalf(halves[0], 1, m)
+    paintHalf(halves[1], 0, m)
+  } else {
+    placeTeams(m)
+    paintHalf(halves[0], leftTeam, m)
+    paintHalf(halves[1], 1 - leftTeam, m)
+  }
 
-  $('mode').textContent = MODE_NAMES[m.mode] || m.mode
-  $('history').textContent = m.mode === 'normal'
-    ? m.sets.map((s, i) => (i + 1) + '.º ' + s[0] + '-' + s[1]).join(' · ')
-    : ''
+  $('mode').textContent = (MODE_NAMES[m.mode] || m.mode) + (m.mode === 'tiebreak' && m.tbTarget ? ' a ' + m.tbTarget : '')
   let status = ''
   if (m.winner !== null) status = 'Partido terminado'
   else if (m.pending === 'server1') status = 'Eligiendo quién saca'
