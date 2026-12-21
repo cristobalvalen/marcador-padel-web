@@ -16,7 +16,8 @@
   body { display: flex; flex-direction: column;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
-  header { display: flex; align-items: center; gap: 2.4vmin; padding: 1.2vmin 3vmin; font-size: 3.6vmin; color: var(--dim); }
+  /* Por encima de main: la caja de los numeros gigantes sobresale y tapaba los botones */
+  header { position: relative; z-index: 1; display: flex; align-items: center; gap: 2.4vmin; padding: 1.2vmin 3vmin; font-size: 3.6vmin; color: var(--dim); }
   #mode { font-weight: 600; color: var(--text); }
   #status { flex: 1; text-align: center; color: var(--gold); font-weight: 600; }
   #wake { font-size: 3vmin; color: #c9a227; }
@@ -29,12 +30,14 @@
   #logview.show { display: flex; }
   #logbar { display: flex; gap: 2vmin; align-items: center; padding: 1.4vmin 3vmin; font-size: 3.4vmin; color: var(--dim); }
   #logbar b { flex: 1; color: var(--text); }
-  #logbar button { background: none; border: 1px solid #555; color: var(--text); border-radius: 1vmin; font-size: 3vmin; padding: .6vmin 1.8vmin; }
+  #logbar button { background: none; border: 1px solid #555; color: var(--text); border-radius: 1vmin; font-size: max(3.4vmin, 15px); padding: 8px 14px; }
   #loglist { flex: 1; overflow: auto; padding: 0 3vmin 3vmin; font: 3.2vmin/1.45 ui-monospace, Menlo, Consolas, monospace; color: #ddd; }
   #loglist div { border-bottom: 1px solid #222; padding: .5vmin 0; }
   #loglist .t { color: var(--gold); margin-right: 1.5vmin; }
   #loglist .bad { color: #ff8a80; }
-  header button { background: none; border: 1px solid #444; color: var(--dim); border-radius: 1vmin; font-size: 3vmin; padding: .6vmin 1.6vmin; }
+  header button { background: none; border: 1px solid #444; color: var(--dim); border-radius: 1vmin; font-size: max(3vmin, 13px); padding: .6vmin 1.6vmin;
+    position: relative; }
+  header button::after { content: ''; position: absolute; inset: -12px -4px; } /* zona de toque mayor que el boton */
 
   /* Izquierda: el equipo que saca. Derecha: el que resta. */
   main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.6vmin;
@@ -53,7 +56,7 @@
   .role { color: var(--dim); font-weight: 400; }
   .half.serving .role { color: var(--ball); font-weight: 600; }
 
-  .points { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0;
+  .points { pointer-events: none; flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0;
     font-size: min(88vh, 36vw); line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums;
     color: #fff; }
   .points.wide { font-size: min(70vh, 26vw); } /* AD (ventaja) */
@@ -86,7 +89,7 @@
   #overlay small { display: block; font-size: 3.6vmin; font-weight: 400; color: var(--dim); margin-top: 2vmin; }
 
   /* Solo en horizontal: en vertical se pide girar el movil */
-  #turn { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+  #turn { z-index: 6; position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     background: var(--bg); font-size: 7vmin; font-weight: 700; text-align: center; padding: 8vmin; }
   @media (orientation: portrait) {
     #turn { display: flex; }
